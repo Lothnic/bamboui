@@ -519,21 +519,29 @@ void test_xdg_and_install() {
     EnvGuard::unset_env("XDG_DATA_DIRS");
     EnvGuard::unset_env("XDG_CONFIG_HOME");
     EnvGuard::unset_env("XDG_CACHE_HOME");
-    check(xdg_data_home_from_env() == "/home/testhome/.local/share",
+    // Compared as paths: Windows joins the fallback with a backslash.
+    const std::filesystem::path default_data_home = "/home/testhome/.local/share";
+    check(std::filesystem::path(xdg_data_home_from_env()) == default_data_home,
           "XDG_DATA_HOME fallback");
     check(xdg_data_dirs_from_env() ==
               std::vector<std::string>({"/usr/local/share", "/usr/share"}),
           "XDG_DATA_DIRS fallback");
     EnvGuard::set_env("XDG_DATA_HOME", "relative/ignored");
-    check(xdg_data_home_from_env() == "/home/testhome/.local/share",
+    check(std::filesystem::path(xdg_data_home_from_env()) == default_data_home,
           "relative XDG_DATA_HOME ignored");
+#if !defined(_WIN32)
+    // The list is POSIX-only: these entries have no drive letter, so they are
+    // not absolute on Windows, and ':' would split one that did.
     EnvGuard::set_env("XDG_DATA_DIRS", "/opt/share::/usr/share");
     check(xdg_data_dirs_from_env() ==
               std::vector<std::string>({"/opt/share", "/usr/share"}),
           "XDG_DATA_DIRS custom split");
+#endif
     const XdgPaths paths = xdg_paths_from_env();
-    check(paths.config_home == "/home/testhome/.config", "XDG_CONFIG_HOME fallback");
-    check(paths.cache_home == "/home/testhome/.cache", "XDG_CACHE_HOME fallback");
+    check(std::filesystem::path(paths.config_home) == "/home/testhome/.config",
+          "XDG_CONFIG_HOME fallback");
+    check(std::filesystem::path(paths.cache_home) == "/home/testhome/.cache",
+          "XDG_CACHE_HOME fallback");
 
     EnvGuard::unset_env("FLATPAK_ID");
     EnvGuard::unset_env("SNAP");
@@ -772,7 +780,12 @@ void test_embedded_identity() {
 
 int run_tool(const std::string& command, std::string* output) {
     const std::filesystem::path out_file = unique_temp_dir("tool_out");
-    const std::string full = command + " > \"" + out_file.string() + "\" 2>&1";
+    std::string full = command + " > \"" + out_file.string() + "\" 2>&1";
+#if defined(_WIN32)
+    // cmd /c drops the first and last quote of a command that starts with one,
+    // which would break the quoted tool path. An outer pair absorbs that.
+    full = "\"" + full + "\"";
+#endif
     const int rc = std::system(full.c_str());
     if (output) *output = read_file(out_file);
     std::error_code ec;
