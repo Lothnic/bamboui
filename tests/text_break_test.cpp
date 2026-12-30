@@ -1048,9 +1048,9 @@ int main() {
     lift.shadow_hover(
         bamboo::ShadowLayer{0.0f, 8.0f, 18.0f, 0.0f, bamboo::rgba(0x000000, 120)});
     const bamboo::Node& lift_node = bamboo::detail::frame().node(lift.id());
-    check(lift_node.has_hover_style && lift_node.hover_style.shadows.count == 1 &&
-              lift_node.hover_style.bg.r == bamboo::Theme::current().surface.r &&
-              lift_node.hover_style.radius.tl == 9.0f,
+    check(lift_node.has_hover_style && lift_node.hover_style->shadows.count == 1 &&
+              lift_node.hover_style->bg.r == bamboo::Theme::current().surface.r &&
+              lift_node.hover_style->radius.tl == 9.0f,
           "shadow_hover keeps the rest of the paint");
 
     // The props helper: presets, sentinels and color parsing.

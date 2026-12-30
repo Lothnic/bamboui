@@ -195,7 +195,6 @@ NodeId Frame::create(NodeKind kind, std::string_view text) {
     n.on_hover_leave = nullptr;
     n.hovered = false;
     n.has_hover_style = false;
-    n.hover_style = Style{};
     n.font = 0;
     n.resolved_font_size = 0.0f;
     n.resolved_text_color = Color{};

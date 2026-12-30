@@ -765,7 +765,7 @@ void test_build_geometry_and_styles() {
     check(thnode.style.clip_path.kind == ClipPathKind::Circle,
           "built thumb applies clip_path");
     check(thnode.has_hover_style &&
-              same_color(thnode.hover_style.bg, Theme::current().primary),
+              same_color(thnode.hover_style->bg, Theme::current().primary),
           "built thumb attaches hover_style from PartStyle::hover");
 
     SliderProps chain;

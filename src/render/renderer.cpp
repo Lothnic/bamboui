@@ -537,7 +537,7 @@ bool frame_has_any_effect(const Frame& frame) {
     for (NodeId id = 0; id < frame.node_count(); ++id) {
         const Node& n = frame.node(id);
         if (n.style.effect.enabled()) return true;
-        if (n.has_hover_style && n.hover_style.effect.enabled()) return true;
+        if (n.has_hover_style && n.hover_style->effect.enabled()) return true;
         if (n.style.scroll.enabled &&
             (n.style.scroll.thumb.liquid_glass || n.style.scroll.thumb.hover_liquid_glass ||
              n.style.scroll.track.liquid_glass)) {
@@ -1186,9 +1186,9 @@ void Renderer::paint(const Frame& frame, NodeId id, float opacity, float scale,
     if (node.hover_transition && node.hover_transition->active) {
         hover_painted = &node.hover_transition->current;
     } else if (hover_mix >= 1.0f) {
-        hover_painted = &node.hover_style;
+        hover_painted = node.hover_style.get();
     } else if (hover_mix > 0.0f) {
-        blended.emplace(blend_style(style, node.hover_style, hover_mix));
+        blended.emplace(blend_style(style, *node.hover_style, hover_mix));
         hover_painted = &*blended;
     }
     const Style& paint_style = hover_painted ? *hover_painted : style;
@@ -3416,13 +3416,13 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                 combinef(n.hover_mix);
                 combine(n.hovered ? 1 : 0);
                 if (n.has_hover_style) {
-                    combinec(n.hover_style.bg);
-                    combine_gradient(n.hover_style.gradient);
-                    combinec(n.hover_style.border_color);
-                    combinec(n.hover_style.text_color);
-                    combinef(n.hover_style.opacity);
-                    combine_border_gradient(n.hover_style.border_gradient);
-                    combine_shadows(n.hover_style.shadows);
+                    combinec(n.hover_style->bg);
+                    combine_gradient(n.hover_style->gradient);
+                    combinec(n.hover_style->border_color);
+                    combinec(n.hover_style->text_color);
+                    combinef(n.hover_style->opacity);
+                    combine_border_gradient(n.hover_style->border_gradient);
+                    combine_shadows(n.hover_style->shadows);
                 }
                 if (n.hover_transition && n.hover_transition->active) {
                     const Style& ts = n.hover_transition->current;
@@ -3562,7 +3562,8 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                     // Any backdrop effect needs the whole scene: a partial
                     // frame only repaints damage and the effect would read the
                     // retained texture instead of the real backdrop.
-                    if (n.style.effect.enabled() || n.hover_style.effect.enabled() ||
+                    if (n.style.effect.enabled() ||
+                        (n.has_hover_style && n.hover_style->effect.enabled()) ||
                         (n.style.scroll.enabled &&
                          (n.style.scroll.thumb.liquid_glass ||
                           n.style.scroll.thumb.hover_liquid_glass ||
@@ -3596,7 +3597,7 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                     Rect visual = style_visual_bounds(prect, snapshot_style);
                     if (n.has_hover_style) {
                         visual = union_rect(visual,
-                                            style_visual_bounds(prect, n.hover_style));
+                                            style_visual_bounds(prect, *n.hover_style));
                     }
                     Rect children_visual{};
                     bool has_children_visual = false;
@@ -3663,7 +3664,7 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                         }
                     };
                     fold_style_dyn(n.style);
-                    if (n.has_hover_style) fold_style_dyn(n.hover_style);
+                    if (n.has_hover_style) fold_style_dyn(*n.hover_style);
                     if (n.image_rgba) {
                         mix_dyn(n.image_generation * 0x2545F4914F6CDD1Dull +
                                 uint64_t(uint32_t(n.image_rgba_width)) * 1099511628211ull +
@@ -3994,7 +3995,7 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                         float cap = 0.0f, out = 0.0f;
                         style_effect_pads(nn.style, nn.rect.h, cap, out);
                         if (nn.has_hover_style)
-                            style_effect_pads(nn.hover_style, nn.rect.h, cap, out);
+                            style_effect_pads(*nn.hover_style, nn.rect.h, cap, out);
                         if (nn.style.scroll.enabled &&
                             (nn.style.scroll.thumb.liquid_glass ||
                              nn.style.scroll.thumb.hover_liquid_glass ||
@@ -4088,7 +4089,7 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                           cand_style.gradient.from.a == 255 &&
                           cand_style.gradient.to.a == 255)) &&
                         (!cand_node.has_hover_style || cand_node.hover_mix == 0.0f ||
-                         cand_node.hover_style.bg.a == 255);
+                         cand_node.hover_style->bg.a == 255);
                     if (ok) {
                         for (const auto& [path, entry] : cur_snapshot) {
                             const bool under_c =
@@ -4413,7 +4414,7 @@ void Renderer::render(const Frame& frame, const Theme& theme, const wgpu::Textur
                                                       output_pad);
                                 };
                                 consider(n.style);
-                                if (n.has_hover_style) consider(n.hover_style);
+                                if (n.has_hover_style) consider(*n.hover_style);
                                 if (!has_effect) continue;
                                 const Rect node_rect = entry.rect;
                                 const Rect capture =

@@ -2369,9 +2369,9 @@ void begin_hover_transition(AppState& state, Node& node, float target) {
         if (ht.active) {
             from = ht.current;
         } else if (node.hover_mix >= 1.0f) {
-            from = node.hover_style;
+            from = *node.hover_style;
         }
-        const Style target_style = target >= 0.5f ? node.hover_style : node.style;
+        const Style target_style = target >= 0.5f ? *node.hover_style : node.style;
         ht.from = from;
         ht.to = target_style;
         ht.current = from;

@@ -49,7 +49,7 @@ Rect subtree_visual_bounds(const Frame& frame, NodeId id) {
     const Node& n = frame.node(id);
     Rect out = render::style_visual_bounds(n.rect, n.style);
     if (n.has_hover_style) {
-        out = render::union_rect(out, render::style_visual_bounds(n.rect, n.hover_style));
+        out = render::union_rect(out, render::style_visual_bounds(n.rect, *n.hover_style));
     }
     for (NodeId child : n.children) {
         out = render::union_rect(out, subtree_visual_bounds(frame, child));

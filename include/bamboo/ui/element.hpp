@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -822,7 +823,8 @@ public:
     Element& hover_style(const Style& s) {
         Node& n = detail::frame().node(m_id);
         n.has_hover_style = true;
-        n.hover_style = s;
+        if (n.hover_style) *n.hover_style = s;
+        else n.hover_style = std::make_unique<Style>(s);
         return *this;
     }
 

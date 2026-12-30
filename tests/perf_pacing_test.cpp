@@ -22,6 +22,7 @@
 #include <bamboo/anim/CssEffect.hpp>
 #include <bamboo/anim/anim.hpp>
 #include <bamboo/core/frame.hpp>
+#include <bamboo/ui/element.hpp>
 #include <bamboo/ui/style.hpp>
 
 #include <cstdio>
@@ -123,8 +124,35 @@ int main() {
     std::printf("motion poll allocs / 60 frames: %zu\n", motion_allocs);
     check(motion_allocs == 0, "motion tick + sample are alloc-free");
 
+    // Recycled nodes keep their hover box, so rebuilding a hoverable list is
+    // free, and a slot reused by a plain node must not look hoverable.
+    Frame frame;
+    detail::set_frame(&frame);
+    Style hover;
+    hover.bg = Color{1, 2, 3, 255};
+    auto build = [&](bool hoverable) {
+        frame.begin(100.0f, 100.0f, 1);
+        for (int i = 0; i < 32; ++i) {
+            Element el = div();
+            if (hoverable) el.hover_style(hover);
+        }
+    };
+    build(true);
+    g_allocs = 0;
+    g_counting = true;
+    for (int i = 0; i < 60; ++i) build(true);
+    g_counting = false;
+    std::printf("hover rebuild allocs / 60 frames: %zu\n", g_allocs);
+    check(g_allocs == 0, "rebuilding nodes with a hover style is alloc-free");
+    const NodeId last = NodeId(frame.node_count() - 1);
+    check(frame.node(last).has_hover_style && frame.node(last).hover_style->bg.b == 3,
+          "hover style survives a rebuild");
+    build(false);
+    check(!frame.node(last).has_hover_style, "a recycled node drops its hover style");
+    detail::set_frame(nullptr);
+
     std::printf("sizeof(Style)=%zu sizeof(Node)=%zu\n", sizeof(Style), sizeof(Node));
-    check(sizeof(Node) < 7600, "Node keeps paint capture out of its inline footprint");
+    check(sizeof(Node) < 5100, "Node keeps paint capture and hover style out of its inline footprint");
 
     if (g_failures == 0) {
         std::printf("perf pacing tests: all checks passed\n");

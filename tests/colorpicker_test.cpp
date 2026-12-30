@@ -1787,14 +1787,14 @@ void test_extended_registry_props() {
                   base.border_gradient.stop_count == 2,
               "manifest preset base style applied");
         check(n0.has_hover_style &&
-                  near(n0.hover_style.radius.tr, 2.0f) &&
-                  n0.hover_style.border_gradient.enabled &&
-                  same_color(n0.hover_style.border_gradient.stops[0].color,
+                  near(n0.hover_style->radius.tr, 2.0f) &&
+                  n0.hover_style->border_gradient.enabled &&
+                  same_color(n0.hover_style->border_gradient.stops[0].color,
                              rgb(0xff0000)) &&
-                  same_color(n0.hover_style.border_color, dark.fg_muted) &&
-                  n0.hover_style.shadows.count == 1 &&
-                  near(n0.hover_style.shadows.layers[0].blur, 4.0f) &&
-                  n0.hover_style.effect.kind == EffectKind::BorderBeam,
+                  same_color(n0.hover_style->border_color, dark.fg_muted) &&
+                  n0.hover_style->shadows.count == 1 &&
+                  near(n0.hover_style->shadows.layers[0].blur, 4.0f) &&
+                  n0.hover_style->effect.kind == EffectKind::BorderBeam,
               "manifest preset hover overrides layer on base style");
     }
     if (NodeId s1 = find_key(frame, "ext.preset.1"); s1 != kInvalidNode) {
@@ -1937,8 +1937,8 @@ void test_extended_rendering_and_chaining() {
     if (NodeId s0 = find_key(frame, "ext_typed.preset.0"); s0 != kInvalidNode) {
         const Node& n = frame.node(s0);
         check(near(n.style.radius.tl, 5.0f) && n.style.shadows.count == 1 &&
-                  n.has_hover_style && n.hover_style.border_gradient.enabled &&
-                  near(n.hover_style.opacity, 0.9f),
+                  n.has_hover_style && n.hover_style->border_gradient.enabled &&
+                  near(n.hover_style->opacity, 0.9f),
               "typed preset base/hover style applied");
     }
 

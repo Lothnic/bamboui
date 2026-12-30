@@ -482,7 +482,10 @@ struct Node {
     // component supplies the alternate style while it builds the node.
     bool hovered = false;
     bool has_hover_style = false;
-    Style hover_style{};
+    // Allocated on first use; valid only while has_hover_style is set. A
+    // recycled slot keeps the box so rebuilding a hoverable node never
+    // allocates again.
+    std::unique_ptr<Style> hover_style{};
     // Animated hover, owned by the host: the renderer blends `style` and
     // `hover_style` by `hover_mix`, which the app advances with the component's
     // hover clip. Paint only — layout and hit-testing never see it.
