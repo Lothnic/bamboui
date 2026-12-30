@@ -152,7 +152,9 @@ int main() {
     detail::set_frame(nullptr);
 
     std::printf("sizeof(Style)=%zu sizeof(Node)=%zu\n", sizeof(Style), sizeof(Node));
-    check(sizeof(Node) < 5100, "Node keeps paint capture and hover style out of its inline footprint");
+    // MSVC's std::function and containers are larger, so its Node is about 5800
+    // bytes against 5024 on libstdc++. One more inline Style exceeds the bound.
+    check(sizeof(Node) < 5900, "Node keeps paint capture and hover style out of its inline footprint");
 
     if (g_failures == 0) {
         std::printf("perf pacing tests: all checks passed\n");
