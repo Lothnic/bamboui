@@ -30,10 +30,14 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(BAMBOO_HAVE_IBUS)
+#include <cerrno>
+#include <csignal>
 #include <gio/gio.h>
 #endif
 
@@ -52,24 +56,34 @@ constexpr const char* kBusInterface = "org.freedesktop.IBus";
 constexpr const char* kServiceInterface = "org.freedesktop.IBus.Service";
 constexpr const char* kInputContextPrefix = "/org/freedesktop/IBus/InputContext_";
 
+// False only when the daemon that wrote the bus file is known to be gone.
+bool daemon_alive(const std::string& pid_text) {
+    const long pid = std::strtol(pid_text.c_str(), nullptr, 10);
+    if (pid <= 0) return true;
+    return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
+}
+
+// Address stored in an IBus bus file. Empty if the file has none or if it was
+// left behind by a daemon that no longer runs (IBus never cleans them up).
 std::string read_bus_address_from_file(const std::filesystem::path& file) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) return {};
     std::ifstream in(file, std::ios::binary);
     if (!in) return {};
+    constexpr std::string_view address_key = "IBUS_ADDRESS=";
+    constexpr std::string_view pid_key = "IBUS_DAEMON_PID=";
+    std::string address;
+    std::string pid;
     std::string line;
     while (std::getline(in, line)) {
-        if (line.rfind("IBUS_ADDRESS=", 0) == 0) {
-            std::string address = line.substr(std::strlen("IBUS_ADDRESS="));
-            while (!address.empty() &&
-                   (address.back() == '\r' || address.back() == '\n' ||
-                    address.back() == ' ')) {
-                address.pop_back();
-            }
-            return address;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.rfind(address_key, 0) == 0) {
+            address = line.substr(address_key.size());
+        } else if (line.rfind(pid_key, 0) == 0) {
+            pid = line.substr(pid_key.size());
         }
     }
-    return {};
+    return daemon_alive(pid) ? address : std::string{};
 }
 
 std::string ibus_bus_dir() {
@@ -82,11 +96,15 @@ std::string ibus_bus_dir() {
     return {};
 }
 
-std::string display_match_token() {
+// Bus files are named "<machine-id>-unix-<display>", where <display> is
+// WAYLAND_DISPLAY verbatim ("wayland-0") or the X11 display number ("0").
+// Returns the name endings to look for, best match first.
+std::vector<std::string> bus_file_suffixes() {
+    std::vector<std::string> suffixes;
     if (const char* wayland = std::getenv("WAYLAND_DISPLAY"); wayland && *wayland) {
         std::string name(wayland);
         while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
-        return "wayland-" + name;
+        if (!name.empty()) suffixes.push_back("-unix-" + name);
     }
     if (const char* display = std::getenv("DISPLAY"); display && *display) {
         std::string d(display);
@@ -94,9 +112,9 @@ std::string display_match_token() {
         std::string number = colon == std::string::npos ? d : d.substr(colon + 1);
         const size_t dot = number.find('.');
         if (dot != std::string::npos) number = number.substr(0, dot);
-        return "unix-" + number;
+        if (!number.empty()) suffixes.push_back("-unix-" + number);
     }
-    return {};
+    return suffixes;
 }
 
 std::string discover_bus_address(const ImeConfig& config, bool allow_session_fallback) {
@@ -106,17 +124,23 @@ std::string discover_bus_address(const ImeConfig& config, bool allow_session_fal
     if (!dir.empty()) {
         std::error_code ec;
         std::filesystem::directory_iterator it(dir, ec);
-        std::string first_any;
-        const std::string token = display_match_token();
+        const std::vector<std::string> suffixes = bus_file_suffixes();
+        // Lower rank is better; suffixes.size() means "any other live daemon".
+        size_t best_rank = suffixes.size() + 1;
+        std::string best;
         for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
             const std::string name = it->path().filename().string();
-            const std::string address = read_bus_address_from_file(it->path());
+            const size_t rank = size_t(
+                std::find_if(suffixes.begin(), suffixes.end(),
+                             [&](const std::string& suffix) { return name.ends_with(suffix); }) -
+                suffixes.begin());
+            if (rank >= best_rank) continue;
+            std::string address = read_bus_address_from_file(it->path());
             if (address.empty()) continue;
-            if (!token.empty() && name.find(token) != std::string::npos) return address;
-            if (first_any.empty()) first_any = address;
+            best_rank = rank;
+            best = std::move(address);
         }
-        if (!first_any.empty()) return first_any;
+        if (!best.empty()) return best;
     }
     if (!allow_session_fallback) return {};
     // Last resort: the session bus (some setups expose org.freedesktop.IBus

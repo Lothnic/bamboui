@@ -111,7 +111,9 @@ el checklist de seguridad están en
 | `BAMBOO_IME_XIM_FORCE` | `src/ime/xim_backend.cpp` | Fuerza el backend XIM fuera de `auto`; requiere `DISPLAY` y un host que llame a `filter_x11_event`/`lookup_utf8` (GLFW no lo engancha). |
 
 IBus descubre su bus privado leyendo también `IBUS_ADDRESS` del entorno y los
-ficheros de `~/.config/ibus/bus/` (variables externas al toolkit). Detalle en
+ficheros de `~/.config/ibus/bus/` (variables externas al toolkit). Prefiere el
+fichero de `WAYLAND_DISPLAY`, después el de `DISPLAY`, y omite los ficheros cuyo
+daemon ya no está en ejecución. Detalle en
 [Entrada IME](../guides/input-ime.md).
 
 ### Ejemplos / apps

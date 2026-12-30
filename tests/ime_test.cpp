@@ -43,9 +43,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #if defined(_WIN32)
 #define setenv(name, value, overwrite) _putenv_s((name), (value))
@@ -830,6 +836,128 @@ void test_code_editor_integration() {
     detail::set_frame(nullptr);
 }
 
+// ── IBus bus file discovery (skipped without compile support) ───────────────
+#if !defined(_WIN32)
+// Sets (or unsets, with nullptr) a variable and restores it on scope exit.
+class ScopedEnv {
+public:
+    ScopedEnv(const char* name, const char* value) : m_name(name) {
+        if (const char* old = std::getenv(name)) {
+            m_had_value = true;
+            m_old = old;
+        }
+        if (value) ::setenv(name, value, 1);
+        else ::unsetenv(name);
+    }
+    ~ScopedEnv() {
+        if (m_had_value) ::setenv(m_name, m_old.c_str(), 1);
+        else ::unsetenv(m_name);
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+
+private:
+    const char* m_name;
+    std::string m_old;
+    bool m_had_value = false;
+};
+
+void test_ibus_discovery() {
+    namespace fs = std::filesystem;
+    {
+        // An explicit address makes available() true iff IBus was compiled in.
+        ScopedEnv address("BAMBOO_IME_IBUS_ADDRESS", "unix:path=/nonexistent");
+        if (!ime::IbusImeBackend{}.available()) {
+            std::printf("SKIP: ibus discovery (no gio-2.0 build)\n");
+            return;
+        }
+    }
+    const fs::path root =
+        fs::temp_directory_path() / ("bamboo_ime_test_" + std::to_string(::getpid()));
+    const fs::path bus_dir = root / "ibus" / "bus";
+    const std::string config_home = root.string();
+    ScopedEnv config_env("XDG_CONFIG_HOME", config_home.c_str());
+    ScopedEnv address_env("IBUS_ADDRESS", nullptr);
+    ScopedEnv bamboo_address_env("BAMBOO_IME_IBUS_ADDRESS", nullptr);
+
+    const std::string live = std::to_string(::getpid());
+    const std::string dead = "2147483646"; // above any Linux pid_max
+
+    const auto reset = [&] {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(bus_dir, ec);
+    };
+    const auto socket_for = [&](const std::string& display) {
+        return "unix:path=" + (root / ("no-socket-" + display)).string();
+    };
+    const auto write_bus = [&](const std::string& display, const std::string& pid) {
+        std::ofstream out(bus_dir / ("0123456789abcdef-unix-" + display));
+        out << "# comment\nIBUS_ADDRESS=" << socket_for(display) << "\n";
+        if (!pid.empty()) out << "IBUS_DAEMON_PID=" << pid << "\n";
+    };
+    // The sockets do not exist, so start() fails right after discovery and
+    // bus_address() reports which file was picked.
+    const auto discovered = [] {
+        ime::IbusImeBackend backend;
+        std::string error;
+        (void)backend.start(ime::ImeConfig::defaults(), {}, &error);
+        return backend.bus_address();
+    };
+
+    // Several live daemons, so that directory order cannot hide a mismatch.
+    const auto write_live_set = [&] {
+        for (const char* display : {"0", "1", "10", "wayland-0", "wayland-1", "wayland-10"}) {
+            write_bus(display, live);
+        }
+    };
+    reset();
+    write_live_set();
+    for (const char* display : {"wayland-0", "wayland-1", "wayland-10"}) {
+        ScopedEnv wayland("WAYLAND_DISPLAY", display);
+        ScopedEnv x11("DISPLAY", ":0");
+        check(discovered() == socket_for(display),
+              "IBus discovery matches the Wayland display's bus file");
+    }
+    for (const char* display : {"0", "1", "10"}) {
+        const std::string x11_display = ":" + std::string(display) + ".0";
+        ScopedEnv wayland("WAYLAND_DISPLAY", nullptr);
+        ScopedEnv x11("DISPLAY", x11_display.c_str());
+        check(discovered() == socket_for(display),
+              "IBus discovery matches the X11 display's bus file exactly");
+    }
+
+    ScopedEnv wayland("WAYLAND_DISPLAY", "wayland-0");
+    ScopedEnv x11("DISPLAY", ":0");
+
+    // Under Wayland the daemon may only be registered for the X11 display.
+    reset();
+    write_bus("0", live);
+    for (const char* display : {"7", "8", "9"}) write_bus(display, live);
+    check(discovered() == socket_for("0"),
+          "IBus discovery falls back from the Wayland to the X11 display");
+
+    // Files left behind by dead daemons never win, not even for this display.
+    reset();
+    write_bus("wayland-0", dead);
+    for (const char* display : {"1", "2", "3", "4"}) write_bus(display, dead);
+    check(!ime::IbusImeBackend{}.available(),
+          "IBus is unavailable when every bus file is stale");
+    write_bus("5", live);
+    check(discovered() == socket_for("5"),
+          "IBus discovery skips stale bus files and uses the live daemon");
+
+    // Without a PID there is no evidence that the daemon is gone.
+    reset();
+    write_bus("wayland-0", "");
+    check(discovered() == socket_for("wayland-0"),
+          "IBus discovery accepts a bus file without a daemon PID");
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+#endif
+
 // ── Live IBus smoke (skipped when no bus/compile support) ───────────────────
 void test_ibus_smoke() {
     if (!ime::ImeBackendRegistry::available("ibus")) {
@@ -886,6 +1014,9 @@ int main() {
     test_text_helpers();
     test_editable_components();
     test_code_editor_integration();
+#if !defined(_WIN32)
+    test_ibus_discovery();
+#endif
     test_ibus_smoke();
     if (g_failures == 0) std::printf("all IME tests passed\n");
     return g_failures == 0 ? 0 : 1;

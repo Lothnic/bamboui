@@ -111,7 +111,9 @@ the safety checklist are in
 | `BAMBOO_IME_XIM_FORCE` | `src/ime/xim_backend.cpp` | Forces the XIM backend outside `auto`; requires `DISPLAY` and a host that calls `filter_x11_event`/`lookup_utf8` (GLFW does not hook it). |
 
 IBus discovers its private bus by also reading `IBUS_ADDRESS` from the environment and the
-files under `~/.config/ibus/bus/` (external toolkit variables). Details in
+files under `~/.config/ibus/bus/` (external toolkit variables). It prefers the file
+for `WAYLAND_DISPLAY`, then the one for `DISPLAY`, and skips files whose daemon is
+no longer running. Details in
 [IME input](../guides/input-ime.md).
 
 ### Examples / apps
