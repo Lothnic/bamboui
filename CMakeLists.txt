@@ -352,7 +352,6 @@ add_dependencies(bamboo_embedded_assets bamboo_baked_glyphs)
 # ── Core sources ────────────────────────────────────────────────────────────
 set(BAMBOO_CORE_SOURCES
     src/core/app.cpp
-    src/core/sse_intrinsics_shim.c
     src/core/bench.cpp
     src/core/bindings.cpp
     src/core/retained.cpp
@@ -466,8 +465,12 @@ set(BAMBOO_CORE_SOURCES
 if(BAMBOO_NATIVE_WINDOWS)
     list(APPEND BAMBOO_CORE_SOURCES src/core/embedded_blob_win.cpp
                                     src/core/dawn_stl_shim_win.cpp)
-    # GCC vector-extension shim only exists for MinGW-built ICU archives.
-    list(REMOVE_ITEM BAMBOO_CORE_SOURCES src/core/sse_intrinsics_shim.c)
+endif()
+if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" AND NOT BAMBOO_NATIVE_WINDOWS)
+    # Link-time stubs for the MSVC-ABI cross build only. Elsewhere they would be
+    # exported and replace the real C++ runtime (__dynamic_cast and others) for
+    # the whole process.
+    list(APPEND BAMBOO_CORE_SOURCES src/core/sse_intrinsics_shim.c)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND BAMBOO_CORE_SOURCES
@@ -1185,6 +1188,13 @@ add_test(NAME cursor COMMAND bamboo_cursor_tests)
 add_executable(bamboo_window_limits_tests tests/window_limits_test.cpp)
 target_link_libraries(bamboo_window_limits_tests PRIVATE bamboo)
 add_test(NAME window_limits COMMAND bamboo_window_limits_tests)
+
+# The shared library must not interpose C++ runtime symbols (ELF/Mach-O only).
+if(UNIX)
+    add_executable(bamboo_runtime_symbols_tests tests/runtime_symbols_test.cpp)
+    target_link_libraries(bamboo_runtime_symbols_tests PRIVATE bamboo)
+    add_test(NAME runtime_symbols COMMAND bamboo_runtime_symbols_tests)
+endif()
 
 # Markdown: parser, utilities, streaming and the headless renderer.
 add_executable(bamboo_markdown_tests tests/markdown_test.cpp)

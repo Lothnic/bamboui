@@ -17,10 +17,12 @@
 /* Out-of-line SSE intrinsic definitions for linking GCC-built objects
  * (the MinGW-built ICU static libs) into an MSVC-ABI binary. GCC emits
  * external calls to these names in some objects; MSVC headers only provide
- * inlines, so without this file the link fails. Weak symbols: on the
- * native Linux build nothing references them eagerly and they never
- * override a strong definition. Implemented with GCC vector types, which
- * pass in xmm registers identically under the Windows x64 ABI. */
+ * inlines, so without this file the link fails. Weak symbols, so they never
+ * override a strong definition at static link time. That does not hold for
+ * ELF shared libraries, where the first one loaded wins: only the MSVC-ABI
+ * cross build may compile this file (see CMakeLists.txt). Implemented with
+ * GCC vector types, which pass in xmm registers identically under the
+ * Windows x64 ABI. */
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
