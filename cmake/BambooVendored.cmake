@@ -53,7 +53,7 @@ FetchContent_Declare(bamboo_glfw
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(bamboo_glfw)
 
-# ── FreeType 2.13.2 ─────────────────────────────────────────────────────────
+# ── FreeType 2.13.3 ─────────────────────────────────────────────────────────
 # No zlib/png/bzip2/brotli: the bundled font is an uncompressed TTF, and every
 # optional decoder would add a non-PIC archive to the shared object.
 set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
@@ -66,7 +66,7 @@ set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
 # needs hb.h). Shadow it so the option is actually honored.
 set(HARFBUZZ_FOUND FALSE)
 FetchContent_Declare(bamboo_freetype
-    URL https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-2.tar.gz
+    URL https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(bamboo_freetype)
 
