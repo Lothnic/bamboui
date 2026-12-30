@@ -386,6 +386,29 @@ int main() {
         check(std::find(tags.begin(), tags.end(), "ui") != tags.end(),
               "Document::tags exposes frontmatter tags");
 
+        // Values too long for the small-string buffer live on the heap, where
+        // a view into a destroyed temporary reads freed memory.
+        const Document long_doc = parse(
+            "---\n"
+            "title: \"A quoted title that is long\"\n"
+            "tags: [user-interface-toolkit, \"rendering engine internals\"]\n"
+            "meta: {author: Ada Lovelace the First, reviewer: Rear Admiral Grace Hopper}\n"
+            "items:\n"
+            "  - the first long list item\n"
+            "  - \"the second long list item\"\n"
+            "people:\n"
+            "  author: Ada Lovelace the First\n"
+            "---\n"
+            "\nBody\n");
+        const std::vector<std::pair<std::string, std::string>> expected{
+            {"title", "A quoted title that is long"},
+            {"tags", "user-interface-toolkit, rendering engine internals"},
+            {"meta", "author: Ada Lovelace the First, reviewer: Rear Admiral Grace Hopper"},
+            {"items", "the first long list item, the second long list item"},
+            {"people", "author: Ada Lovelace the First"},
+        };
+        check(long_doc.properties == expected, "frontmatter keeps values longer than SSO");
+
         Document toml = parse("+++\ntitle = \"T\"\ncount = 4\ntags = [\"a\", \"b\"]\n+++\nBody\n");
         check(toml.blocks.size() >= 2 && toml.blocks[0].kind == BlockKind::Frontmatter &&
                   toml.properties.size() == 3,

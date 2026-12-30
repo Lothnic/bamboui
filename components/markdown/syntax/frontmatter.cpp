@@ -25,18 +25,21 @@ namespace bamboo::markdown::detail {
 
 namespace {
 
-std::string trim_copy(std::string_view s) {
+// The result points into `s`, so it is only valid while the source text is.
+std::string_view trim_view(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return std::string(s);
+    return s;
 }
+
+std::string trim_copy(std::string_view s) { return std::string(trim_view(s)); }
 
 bool starts_with(std::string_view s, std::string_view prefix) {
     return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
 }
 
 std::string strip_quotes(std::string_view value) {
-    value = std::string_view(trim_copy(value));
+    value = trim_view(value);
     if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
                               (value.front() == '\'' && value.back() == '\''))) {
         std::string out;
@@ -63,7 +66,7 @@ std::string strip_quotes(std::string_view value) {
 
 std::vector<std::string> split_inline_list(std::string_view value) {
     std::vector<std::string> out;
-    value = std::string_view(trim_copy(value));
+    value = trim_view(value);
     if (value.size() >= 2 && value.front() == '[' && value.back() == ']') {
         value = value.substr(1, value.size() - 2);
     } else if (value.size() >= 2 && value.front() == '(' && value.back() == ')') {
@@ -257,7 +260,7 @@ void parse_yaml(const std::vector<Line>& lines, size_t begin, size_t end, Frontm
         std::vector<std::string> list;
         std::map<std::string, std::string, std::less<>> map;
         while (idx < block.size()) {
-            const std::string_view t = trim_copy(block[idx].text);
+            const std::string_view t = trim_view(block[idx].text);
             if (t.empty() || t[0] == '#') {
                 ++idx;
                 continue;
