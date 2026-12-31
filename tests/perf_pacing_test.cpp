@@ -25,6 +25,9 @@
 #include <bamboo/ui/element.hpp>
 #include <bamboo/ui/style.hpp>
 
+#include "core/wait_pacer.hpp"
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -51,6 +54,52 @@ std::string read_file(const std::string& path) {
     out << stream.rdbuf();
     return out.str();
 }
+
+// Runs 60 Hz frames against an OS wait that returns `late` seconds late.
+// `poll` is the time the last second spent polling, `missed` the number of its
+// waits that ended after the deadline.
+struct Pacing {
+    double poll = 0.0;
+    int missed = 0;
+};
+
+Pacing pace(bamboo::detail::WaitPacer& pacer, double late) {
+    Pacing out;
+    for (int frame = 0; frame < 180; ++frame) {
+        const double timeout = 1.0 / 60.0;
+        const double requested = pacer.wait_for(timeout);
+        const double elapsed = requested + late;
+        pacer.observe(requested, elapsed);
+        if (frame < 120) continue;
+        out.poll += std::max(0.0, timeout - elapsed);
+        if (elapsed > timeout + 1e-9) ++out.missed;
+    }
+    return out;
+}
+
+// The loop polls between waking up and the deadline, so an early wake-up of
+// 1 ms per frame alone costs 6% of a core. It must follow the measured delay.
+void check_wait_pacer() {
+    using bamboo::detail::WaitPacer;
+    {
+        WaitPacer pacer;
+        check(pacer.wait_for(0.0005) == 0.0, "a new pacer keeps the full margin");
+        const Pacing precise = pace(pacer, 0.00006);
+        check(precise.missed == 0, "a precise timer keeps 60 Hz");
+        check(precise.poll < 0.002, "a precise timer barely polls");
+        const double before = pacer.margin();
+        pacer.observe(0.010, 0.002);
+        pacer.observe(0.0, 0.004);
+        check(pacer.margin() == before, "an event wake-up or a poll is not a delay");
+        // The delay grows, for example when the CPU enters deeper idle states.
+        const Pacing slower = pace(pacer, 0.0004);
+        check(slower.missed == 0, "the margin follows a growing delay");
+        check(slower.poll < 0.01, "a slower timer polls no longer than it must");
+    }
+    WaitPacer pacer;
+    pace(pacer, 0.02);
+    check(pacer.margin() <= WaitPacer::kMaxMargin, "a stall cannot grow the margin");
+}
 } // namespace
 
 void* operator new(size_t size) {
@@ -67,6 +116,7 @@ void operator delete[](void* p, size_t) noexcept { std::free(p); }
 
 int main() {
     using namespace bamboo;
+    check_wait_pacer();
     std::string error;
     const std::string root = BAMBOO_SOURCE_DIR;
     auto filter_clip = anim::parse_clip(

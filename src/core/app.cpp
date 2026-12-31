@@ -49,6 +49,7 @@
 #include "../layout/layout.hpp"
 #include "bindings.hpp"
 #include "retained.hpp"
+#include "wait_pacer.hpp"
 #include "window_metrics.hpp"
 #include "../render/renderer.hpp"
 #include "../text/text_internal.hpp"
@@ -5604,6 +5605,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
 
     bool gpu_ready = false;
     bool was_iconified = false;
+    detail::WaitPacer wait_pacer;
     while (!glfwWindowShouldClose(window)) {
 #if defined(__linux__)
         state.pump_xi_events();
@@ -5629,7 +5631,8 @@ int App::run(const WindowOptions& options, const Theme& theme,
         bool resize_still_pressed =
             glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
 #if defined(__linux__)
-        {
+        // Each query is a round trip to the X server: ask only when needed.
+        if (state.m_window_resizing) {
             // Under a WM grab the release may never reach GLFW's cached
             // button state; XQueryPointer reports the real device button.
             int qx = 0, qy = 0;
@@ -6472,12 +6475,12 @@ int App::run(const WindowOptions& options, const Theme& theme,
             const double next_animation = state.m_renderer.next_animation_time();
             if (std::isfinite(next_animation)) {
                 timeout = std::min(timeout,
-                                   std::max(0.001, next_animation - glfwGetTime()));
+                                   std::max(0.0, next_animation - glfwGetTime()));
             }
             const double next_clip = state.anim().next_wake();
             if (next_clip > 0.0) {
                 timeout = std::min(timeout,
-                                   std::max(0.001, next_clip - state.anim().now()));
+                                   std::max(0.0, next_clip - state.anim().now()));
             }
             if (state.m_transitions.any_active() || state.m_flip.active_count() > 0) {
                 constexpr double kPaintFrame = 1.0 / 60.0;
@@ -6486,7 +6489,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
             const double next_scheduled = next_scheduled_deadline(state);
             if (std::isfinite(next_scheduled)) {
                 timeout = std::min(timeout,
-                                   std::max(0.001, next_scheduled - glfwGetTime()));
+                                   std::max(0.0, next_scheduled - glfwGetTime()));
             }
             // With reloading active the idle wake-up doubles as the watcher
             // tick, so a save is noticed within one poll interval.
@@ -6500,14 +6503,15 @@ int App::run(const WindowOptions& options, const Theme& theme,
             if (state.m_dragging || state.m_window_resizing)
                 timeout = std::min(timeout, 0.008);
             // Animation/scheduled-frame deadlines are often a single display
-            // interval away. glfwWaitEventsTimeout rounds the OS poll timeout
-            // and overshoots by ~0.4 ms on X11, which turns a requested 60 Hz
-            // cadence into ~58.5 fps. Wake slightly early: if nothing happened
-            // the next loop iteration consumes the tiny remainder; if input
-            // arrived it is processed immediately.
-            const double wait_timeout =
-                timeout > 0.0015 ? timeout - 0.0010 : 0.0;
+            // interval away, and an OS wait that returns 0.4 ms late turns a
+            // requested 60 Hz cadence into ~58.5 fps. Wake early by the delay
+            // measured on this machine: if nothing happened the next loop
+            // iterations consume the tiny remainder; if input arrived it is
+            // processed immediately.
+            const double wait_timeout = wait_pacer.wait_for(timeout);
+            const double wait_begin = glfwGetTime();
             glfwWaitEventsTimeout(wait_timeout);
+            wait_pacer.observe(wait_timeout, glfwGetTime() - wait_begin);
         }
     }
 
