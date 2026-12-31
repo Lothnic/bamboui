@@ -181,13 +181,15 @@ void hash_style_layout(Hasher& h, const Style& s) {
     h.u8(uint8_t(s.display)); h.u8(uint8_t(s.align_content));
     h.scalar(s.order);
     // grid
+    // Only the tracks in use: most nodes have none, and this runs for every node
+    // of a rebuilt tree.
     h.scalar(s.grid_cols.count); h.f(s.grid_cols.auto_fill);
-    for (int i = 0; i < kMaxGridTracks; ++i) {
+    for (int i = 0; i < std::min(int(s.grid_cols.count), kMaxGridTracks); ++i) {
         h.u8(uint8_t(s.grid_cols.tracks[i].unit));
         h.f(s.grid_cols.tracks[i].value);
     }
     h.scalar(s.grid_rows.count); h.f(s.grid_rows.auto_fill);
-    for (int i = 0; i < kMaxGridTracks; ++i) {
+    for (int i = 0; i < std::min(int(s.grid_rows.count), kMaxGridTracks); ++i) {
         h.u8(uint8_t(s.grid_rows.tracks[i].unit));
         h.f(s.grid_rows.tracks[i].value);
     }

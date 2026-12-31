@@ -64,7 +64,9 @@ NodeId Frame::create(NodeKind kind, std::string_view text) {
     }
     Node& n = m_nodes[id];
     n.kind = kind;
-    n.style = Style{};
+    // Style is a few KB: copying a ready default beats building one per node.
+    static const Style default_style{};
+    n.style = default_style;
     n.text.assign(text);
     n.icon_svg.clear();
     n.image_path.clear();

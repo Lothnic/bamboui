@@ -35,6 +35,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -72,6 +73,25 @@ struct PreparedChunk {
     ShapedRun shaped{};
     float width = 0.0f;
 };
+
+// Opening an iterator loads and copies ICU's line-break rules, which costs far
+// more than breaking a label. An animated text is a new string every frame, so
+// one iterator per thread is kept and only gets new text.
+UBreakIterator* line_breaker() {
+    struct Closer {
+        void operator()(UBreakIterator* breaker) const { ubrk_close(breaker); }
+    };
+    thread_local const std::unique_ptr<UBreakIterator, Closer> breaker = [] {
+        UErrorCode status = U_ZERO_ERROR;
+        UBreakIterator* opened = ubrk_open(UBRK_LINE, nullptr, nullptr, 0, &status);
+        if (U_FAILURE(status) && opened) {
+            ubrk_close(opened);
+            opened = nullptr;
+        }
+        return std::unique_ptr<UBreakIterator, Closer>(opened);
+    }();
+    return breaker.get();
+}
 
 // Splits the paragraph into the wrapper's items (word / whitespace /
 // newline) using UAX #14 break opportunities from ICU, so CJK, hyphens and
@@ -129,14 +149,13 @@ std::vector<Item> tokenize(const std::vector<TextRun>& runs,
             u16_to_u8[size_t(u16_len)] = int32_t(joined.size());
 
             status = U_ZERO_ERROR;
-            UBreakIterator* breaker =
-                ubrk_open(UBRK_LINE, nullptr, u16.data(), u16_len, &status);
-            if (U_SUCCESS(status) && breaker) {
+            UBreakIterator* breaker = line_breaker();
+            if (breaker) ubrk_setText(breaker, u16.data(), u16_len, &status);
+            if (breaker && U_SUCCESS(status)) {
                 for (int32_t pos = ubrk_first(breaker); pos != UBRK_DONE;
                      pos = ubrk_next(breaker)) {
                     can_break[size_t(u16_to_u8[size_t(pos)])] = true;
                 }
-                ubrk_close(breaker);
             }
         }
     }
