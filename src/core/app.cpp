@@ -49,10 +49,14 @@
 #include "../layout/layout.hpp"
 #include "bindings.hpp"
 #include "retained.hpp"
+#include "window_metrics.hpp"
 #include "../render/renderer.hpp"
 #include "../text/text_internal.hpp"
 #if defined(__linux__) && defined(BAMBOO_HAVE_GIO)
 #include "../platform/linux/file_portal.hpp"
+#endif
+#if defined(BAMBOO_GLFW_WAYLAND_SHELL)
+#include "../platform/linux/glfw_wayland_shell.h"
 #endif
 
 #if defined(__linux__)
@@ -553,6 +557,7 @@ struct AppState final : Ui {
             reinterpret_cast<RootFn>(x11_symbol("XDefaultRootWindow"));
         static int xi_opcode = -1;
         static bool tried = false;
+        if (!m_x11_display) return;
         if (!tried) {
             tried = true;
             void* xi = dlopen("libXi.so.6", RTLD_NOW | RTLD_LOCAL);
@@ -682,6 +687,17 @@ struct AppState final : Ui {
 
     void window_start_drag() override {
         if (!m_window) return;
+        if (m_wayland) {
+            // The compositor owns the whole gesture and its release never
+            // reaches this window, so nothing may stay latched here.
+#if defined(BAMBOO_GLFW_WAYLAND_SHELL)
+            if (bamboo_glfw_wayland_start_move(m_window)) {
+                m_drag.reset();
+                m_pressed = false;
+            }
+#endif
+            return;
+        }
         int wx = 0, wy = 0;
         glfwGetWindowPos(m_window, &wx, &wy);
         double cx = 0.0, cy = 0.0;
@@ -934,7 +950,8 @@ struct AppState final : Ui {
     int m_fb_h = 0;
     uint32_t m_generation = 0;
     uint64_t m_x11_window = 0;
-    void* m_x11_display = nullptr;
+    void* m_x11_display = nullptr; // null on Wayland
+    bool m_wayland = false;
     void* m_xi_display = nullptr; // private 2nd X connection (XI2 raw press times)
     unsigned long m_drag_press_time = 0; // X server time of last raw left press
     desktop::AppIdentity m_identity{};
@@ -2030,9 +2047,14 @@ void ime_update_context(AppState& state) {
     if (!state.m_ime.has_client() || !state.m_window_focused) return;
     const std::string client(state.m_ime.active_client());
 
+    // Wayland has no global coordinates: the rect stays relative to the window.
+    // IBus clients send it times the integer scale (GTK's scale factor) and the
+    // shell divides by the same number, also when the real scale is fractional.
     int window_x = 0, window_y = 0;
-    if (state.m_window) glfwGetWindowPos(state.m_window, &window_x, &window_y);
-    const float scale = state.m_scale > 0.0f ? state.m_scale : 1.0f;
+    if (state.m_window && !state.m_wayland)
+        glfwGetWindowPos(state.m_window, &window_x, &window_y);
+    float scale = state.m_scale > 0.0f ? state.m_scale : 1.0f;
+    if (state.m_wayland) scale = std::ceil(scale);
 
     if (!state.m_focused_edit.empty() && client == state.m_focused_edit) {
         const NodeId id = focused_node(state);
@@ -3809,8 +3831,18 @@ void process_pending_bindings(AppState& state) {
     }
 }
 
-double refresh_interval_for(GLFWwindow* window) {
+double refresh_interval_for(GLFWwindow* window, bool wayland) {
     if (!window) return 1.0 / 60.0;
+    if (wayland) {
+        GLFWmonitor* monitor = nullptr;
+#if defined(BAMBOO_GLFW_WAYLAND_SHELL)
+        monitor = bamboo_glfw_wayland_monitor(window);
+#endif
+        if (!monitor) monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        return mode && mode->refreshRate > 0 ? 1.0 / double(mode->refreshRate)
+                                             : 1.0 / 60.0;
+    }
     int wx = 0, wy = 0, ww = 0, wh = 0;
     glfwGetWindowPos(window, &wx, &wy);
     glfwGetWindowSize(window, &ww, &wh);
@@ -3836,20 +3868,21 @@ double refresh_interval_for(GLFWwindow* window) {
 }
 
 void refresh_metrics(AppState& state, bool configure_gpu = true) {
-    if (state.m_window) state.m_refresh_interval = refresh_interval_for(state.m_window);
+    if (state.m_window) {
+        state.m_refresh_interval =
+            refresh_interval_for(state.m_window, state.m_wayland);
+    }
     int ww = 0, wh = 0, fw = 0, fh = 0;
     glfwGetWindowSize(state.m_window, &ww, &wh);
     glfwGetFramebufferSize(state.m_window, &fw, &fh);
     float sx = 1.0f;
     glfwGetWindowContentScale(state.m_window, &sx, nullptr);
 
-    state.m_logical_w = float(ww > 0 ? ww : 1);
-    state.m_logical_h = float(wh > 0 ? wh : 1);
-    // The atlas must rasterize at the surface's true pixel density. On some
-    // Wayland/X11 setups the framebuffer ratio and the reported content scale
-    // differ, which makes glyphs render at the wrong resolution.
-    const float fb_scale = ww > 0 ? float(fw) / float(ww) : 0.0f;
-    state.m_scale = fb_scale > 0.0f ? fb_scale : (sx > 0.0f ? sx : 1.0f);
+    // The atlas must rasterize at the surface's true pixel density.
+    const detail::WindowMetrics metrics = detail::window_metrics(ww, wh, fw, fh, sx);
+    state.m_logical_w = metrics.width;
+    state.m_logical_h = metrics.height;
+    state.m_scale = metrics.scale;
     // A minimized Cocoa window can report a zero framebuffer. Keep the last
     // valid drawable configuration and retry when the restore callback reports
     // a positive physical size.
@@ -3978,6 +4011,38 @@ desktop::WindowHandle make_window_handle(GLFWwindow* window,
 
 } // namespace
 
+namespace {
+
+bool init_glfw([[maybe_unused]] const WindowOptions& options) {
+#if defined(__linux__) && defined(GLFW_PLATFORM_WAYLAND) // GLFW 3.4
+    // GLFW follows the session type by default. BAMBOO_WINDOW_BACKEND forces one
+    // backend, e.g. x11 for an app that embeds X11 windows.
+    const char* requested = std::getenv("BAMBOO_WINDOW_BACKEND");
+    const std::string_view backend = requested ? requested : "";
+    const bool forced = backend == "x11" || backend == "wayland";
+    if (forced) {
+        glfwInitHint(GLFW_PLATFORM,
+                     backend == "x11" ? GLFW_PLATFORM_X11 : GLFW_PLATFORM_WAYLAND);
+    } else if (!backend.empty() && backend != "auto") {
+        BAMBOO_WARN("BAMBOO_WINDOW_BACKEND=%s is not auto, wayland or x11; using auto",
+                    requested);
+    }
+    // libdecor only draws the native titlebar where the compositor does not.
+    // A frameless window skips it and the GTK plugin it loads.
+    glfwInitHint(GLFW_WAYLAND_LIBDECOR, options.native_titlebar
+                                            ? GLFW_WAYLAND_PREFER_LIBDECOR
+                                            : GLFW_WAYLAND_DISABLE_LIBDECOR);
+    if (glfwInit()) return true;
+    // In a Wayland session GLFW does not try X11 when the connection fails.
+    if (forced || !std::getenv("DISPLAY")) return false;
+    BAMBOO_WARN("GLFW: no native backend for this session, trying X11");
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
+    return glfwInit() == GLFW_TRUE;
+}
+
+} // namespace
+
 int App::run(const WindowOptions& options, const Theme& theme,
              std::function<Element(Ui&)> build) {
     const auto startup_begin = std::chrono::steady_clock::now();
@@ -4025,7 +4090,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
         BAMBOO_ERROR("GLFW %d: %s", code, description);
     });
 
-    if (!glfwInit()) {
+    if (!init_glfw(options)) {
         BAMBOO_ERROR("GLFW: init failed");
 #if defined(__APPLE__)
         state.m_gpu.shutdown();
@@ -4118,10 +4183,19 @@ int App::run(const WindowOptions& options, const Theme& theme,
         return 1;
     }
 #else
+#ifdef GLFW_PLATFORM_WAYLAND
+    // A Wayland surface must have its role before the first buffer is attached,
+    // and it only learns its scale once it has one. Nothing appears on screen
+    // until that first frame is presented, so this never shows an empty window.
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) glfwShowWindow(window);
+#endif
     native_ok = state.m_gpu.capture_native(window, native);
 #endif
-    state.m_x11_window = native.x11_window;
-    state.m_x11_display = native.display;
+    state.m_wayland = native.wayland;
+    if (!native.wayland) {
+        state.m_x11_window = native.x11_window;
+        state.m_x11_display = native.display;
+    }
     state.m_window_handle = make_window_handle(window, native, native_ok);
     if (state.m_identity.valid()) {
         const desktop::BackendResult identity_result =
@@ -4573,6 +4647,15 @@ int App::run(const WindowOptions& options, const Theme& theme,
             }
             if (button == GLFW_MOUSE_BUTTON_LEFT && !st->window_native_titlebar() &&
                 !st->window_is_maximized() && st->m_window_resize_edges != 0) {
+                if (st->m_wayland) {
+#if defined(BAMBOO_GLFW_WAYLAND_SHELL)
+                    bamboo_glfw_wayland_start_resize(w, st->m_window_resize_edges);
+#endif
+                    st->m_window_resize_edges = 0;
+                    st->m_pressed = false;
+                    st->m_needs_render = true;
+                    return;
+                }
                 st->m_window_resizing = true;
                 if (click_trace) {
                     std::fprintf(stderr, "[click] -> window-resize edges=%d\n",
@@ -5505,6 +5588,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
         ime::ImeHostContext host;
         host.x11_display = state.m_x11_display;
         host.x11_window = state.m_x11_window;
+        host.wayland = state.m_wayland;
         std::string ime_start_error;
         const bool ime_ok = state.m_ime.start(host, &ime_start_error);
         if (!ime_ok) {
@@ -6147,7 +6231,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
             if (inspector_moved) state.m_dirty = true;
 
             if (first_frame) {
-                glfwShowWindow(window);
+                if (!state.m_wayland) glfwShowWindow(window);
                 state.m_window_shown = true;
 #if defined(__APPLE__)
                 if (std::getenv("BAMBOO_MACOS_WINDOW_SMOKE")) {

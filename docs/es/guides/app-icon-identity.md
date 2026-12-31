@@ -355,9 +355,9 @@ En esta máquina (X11/Zorin GNOME 46, `DISPLAY=:1`) la verificación real dio:
 `StartupWMClass` del `.desktop` coincide con `WM_CLASS`;
 `desktop-file-validate` devuelve 0; `Gtk.IconTheme` y `Gio.DesktopAppInfo`
 resuelven `Icon=<id>` (con los binarios en `PATH`); y `update-desktop-database`
-devuelve 0. Pulsar `T` en IconProbe cambia `_NET_WM_ICON` en caliente. Wayland
-no dispone de sesión/compositor en este host (GLFW vendorizado es X11-only): el
-hint `GLFW_WAYLAND_APP_ID` y la matriz de derivación están cubiertos por tests
+devuelve 0. Pulsar `T` en IconProbe cambia `_NET_WM_ICON` en caliente. En
+Wayland, GNOME Shell 50 informa del `app_id` fijado con el hint
+`GLFW_WAYLAND_APP_ID`; la matriz de derivación está cubierta por tests
 unitarios, y el límite de `xdg_toplevel_icon_v1` está documentado arriba.
 `gtk-update-icon-cache` sobre `$XDG_DATA_HOME/icons/hicolor` no genera caché
 porque ese directorio de usuario no tiene `index.theme`; el runtime solo lo
@@ -368,8 +368,7 @@ invoca si existe (best-effort).
 - **Wayland**: `app_id` se fija por hint GLFW antes de crear la ventana; el
   icono de ventana opcional `xdg_toplevel_icon_v1` no se aplica porque GLFW 3.4
   no expone `xdg_toplevel` y Mutter 51/Sway/Hyprland no lo soportan. El icono
-  del dock depende de `.desktop` + `hicolor` instalados; no hay prueba en
-  compositor Wayland real en este host.
+  del dock depende de `.desktop` + `hicolor` instalados.
 - **Windows/macOS**: los backends y generadores (`.ico`, `.icns`, `.rc`,
   `Info.plist`) están implementados y testeados en texto/bytes, pero no se
   compilaron ni ejecutaron en este host Linux; macOS además no tiene Dawn

@@ -29,6 +29,7 @@
 #include "../render/renderer.hpp"
 #include "../text/text_internal.hpp"
 #include "retained.hpp"
+#include "window_metrics.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -246,9 +247,13 @@ void refreshMetrics(EmbeddedState& s) {
     int windowW = 0, windowH = 0, fbW = 0, fbH = 0;
     glfwGetWindowSize(s.m_window, &windowW, &windowH);
     glfwGetFramebufferSize(s.m_window, &fbW, &fbH);
-    s.m_logicalW = static_cast<float>(windowW > 0 ? windowW : 1);
-    s.m_logicalH = static_cast<float>(windowH > 0 ? windowH : 1);
-    s.m_scale = (windowW > 0 && fbW > 0) ? static_cast<float>(fbW) / windowW : 1.0f;
+    float contentScale = 1.0f;
+    glfwGetWindowContentScale(s.m_window, &contentScale, nullptr);
+    const detail::WindowMetrics metrics =
+        detail::window_metrics(windowW, windowH, fbW, fbH, contentScale);
+    s.m_logicalW = metrics.width;
+    s.m_logicalH = metrics.height;
+    s.m_scale = metrics.scale;
     if (fbW > 0 && fbH > 0) s.m_gpu.configure(fbW, fbH);
     s.m_needsResize = false;
 }

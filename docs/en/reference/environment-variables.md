@@ -76,6 +76,12 @@ the safety checklist are in
 | `BAMBOO_BENCH_OUT` | `src/core/bench.cpp` | File to which the same line is appended. |
 | `BAMBOO_SPIRV` | `src/render/renderer.cpp` | Uses the baked SPIR-V shaders instead of compiling WGSL with Tint at startup. |
 
+### Window backend
+
+| Variable | Where | What it does |
+| --- | --- | --- |
+| `BAMBOO_WINDOW_BACKEND` | `src/core/app.cpp` | Linux only. `auto` (default) follows the session: native Wayland when it is a Wayland one, X11 otherwise or when Wayland cannot be reached. `x11` forces X11/XWayland, for example for an app that needs `Ui::x11_window()`, or to keep windows inside `xvfb-run` from a Wayland desktop. `wayland` forces Wayland. |
+
 ### GPU adapter and caches
 
 | Variable | Where | What it does |
@@ -163,6 +169,7 @@ app configuration.
 | `BAMBOO_HOT_DEBOUNCE_MS` | 25 | `cmake/BambooHot.cmake` | Quiet period after the last edit before building. |
 | `BAMBOO_CLANG_ROOT` | empty | `cmake/BambooHot.cmake` | Root of an LLVM/Clang installation for the REPL (or Clang's usual environment variable). |
 | `BAMBOO_VENDOR_DEPS` | ON | `cmake/BambooVendored.cmake` | Builds GLFW and HarfBuzz into libbamboo.so instead of depending on system .so files. |
+| `BAMBOO_WAYLAND` | ON | `cmake/BambooVendored.cmake` | Linux only. Builds the native Wayland window backend next to X11. Needs `wayland-scanner` and the libwayland/libxkbcommon development files; without them CMake warns and builds for X11 only. |
 | `BAMBOO_IME_IBUS` | ON | `CMakeLists.txt` | Optional IBus backend via `pkg-config gio-2.0`; with `OFF` or without the lib the rest builds and `ibus` reports unavailable. |
 | `BAMBOO_SHARED` | ON | `CMakeLists.txt` | Kept for compatibility: BamboUI always builds the shared library. |
 | `BAMBOO_WISE_PAGE` | wise example path | `CMakeLists.txt` | Generated page for the F5 hot-reload port example; only affects that opt-in example. |

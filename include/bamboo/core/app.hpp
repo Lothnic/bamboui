@@ -50,7 +50,9 @@ struct WindowOptions {
     // Mailbox present when the surface offers it: the encoder never stalls
     // behind the display queue, so scrolling stays at the GPU's pace with no
     // judder bunching. Frames are only presented on change, so an idle window
-    // costs nothing either way. Set true for strict FIFO pacing.
+    // costs nothing either way. Set true for strict FIFO pacing. Wayland always
+    // uses mailbox when offered: it never tears, and FIFO can block the UI while
+    // the window is hidden.
     bool vsync = false;
     bool native_titlebar = true; // false = frameless window (custom titlebar)
     // Minimum/maximum window size; 0 = no limit in any field (see
@@ -193,7 +195,8 @@ public:
     virtual void hide_overlay() = 0;
 
     // The native window the UI is drawn in (X11 on Linux), so an app can place
-    // a child surface of its own inside it. 0 when the host has no such handle.
+    // a child surface of its own inside it. 0 when the host has no such handle,
+    // as in a native Wayland window (BAMBOO_WINDOW_BACKEND=x11 avoids those).
     [[nodiscard]] virtual unsigned long long x11_window() const { return 0; }
     [[nodiscard]] virtual void* x11_display() const { return nullptr; }
 

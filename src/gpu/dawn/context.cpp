@@ -316,7 +316,15 @@ bool Context::capture_native(GLFWwindow* window, NativeSurface& out) {
     auto* get_wayland_window =
         reinterpret_cast<GetWaylandWindowFn>(dlsym(RTLD_DEFAULT, "glfwGetWaylandWindow"));
 
-    if (get_x11_display && get_x11_window && get_x11_display() != nullptr) {
+    // With both backends built in, asking the inactive one reports an error.
+    bool on_wayland = false;
+#ifdef GLFW_PLATFORM_WAYLAND // GLFW 3.4
+    using GetPlatformFn = int (*)();
+    auto* get_platform = reinterpret_cast<GetPlatformFn>(dlsym(RTLD_DEFAULT, "glfwGetPlatform"));
+    on_wayland = get_platform && get_platform() == GLFW_PLATFORM_WAYLAND;
+#endif
+
+    if (!on_wayland && get_x11_display && get_x11_window && get_x11_display() != nullptr) {
         out.display = get_x11_display();
         out.x11_window = uint64_t(get_x11_window(window));
         out.wayland = false;
@@ -429,7 +437,10 @@ bool Context::create_surface(NativeSurface& native) {
                          return 0;
                      }());
     }
-    if (!vsync) {
+    // Fifo blocks the UI thread until the compositor shows the frame, which may
+    // be never for a covered or minimized Wayland window. Mailbox does not tear
+    // there either, and the app loop already paces frames to the display.
+    if (!vsync || native.wayland) {
         for (size_t i = 0; i < caps.presentModeCount; ++i) {
             if (caps.presentModes[i] == wgpu::PresentMode::Mailbox) {
                 present_mode = wgpu::PresentMode::Mailbox;
@@ -537,6 +548,10 @@ void Context::shutdown() {
     macos::shutdown(m_macos_surface);
 #endif
     queue = nullptr;
+    // The renderer keeps references to the device and outlives the window.
+    // Destroy it now so the swapchain is freed while the native display still
+    // exists: Wayland drivers use the connection to release its buffers.
+    if (device) device.Destroy();
     device = nullptr;
     adapter = nullptr;
     instance = nullptr;

@@ -45,6 +45,7 @@ BamboUI builds with CMake and produces **one** shared library: `libbamboo.so`. E
 Optional dependencies, silently detected if present (see `cmake/Dependencies.cmake`):
 
 - **libwebp / libtiff** — extra decoders unless vendoring is forced. PNG/JPEG/SVG work with the built-in decoders.
+- **libwayland and libxkbcommon development files** (`libwayland-dev` and `libxkbcommon-dev` on Debian/Ubuntu) — build the native Wayland window backend next to X11 (`BAMBOO_WAYLAND`, on by default). Without them CMake warns and builds for X11 only, so on a Wayland desktop windows go through XWayland. They are not needed to run an app.
 - **Development Clang/LLVM** — enables the in-process hot-reload REPL (`BAMBOO_HOT_REPL`). Without it, hot-reload still works through the slow path (module build + swap).
 
 ## Building

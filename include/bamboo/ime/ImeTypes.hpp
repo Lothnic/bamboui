@@ -219,6 +219,7 @@ struct ImeHostContext {
     unsigned long long x11_window = 0;
     void* win32_hwnd = nullptr;
     void* ns_view = nullptr;
+    bool wayland = false; // cursor rects are relative to the window
 };
 
 } // namespace bamboo::ime

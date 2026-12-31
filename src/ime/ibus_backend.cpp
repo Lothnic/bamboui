@@ -818,7 +818,9 @@ void IbusImeBackend::set_cursor_rect(const ImeRect& rect) {
     const int y = int((rect.y >= 0.0f ? rect.y + 0.5f : rect.y - 0.5f));
     const int w = std::max(1, int((rect.w >= 0.0f ? rect.w + 0.5f : rect.w - 0.5f)));
     const int h = std::max(1, int((rect.h >= 0.0f ? rect.h + 0.5f : rect.h - 0.5f)));
-    if (GVariant* reply = impl.call(kInputContextInterface, "SetCursorLocation",
+    const char* method =
+        impl.host.wayland ? "SetCursorLocationRelative" : "SetCursorLocation";
+    if (GVariant* reply = impl.call(kInputContextInterface, method,
                                     g_variant_new("(iiii)", x, y, w, h), nullptr,
                                     impl.config.ibus.call_timeout_ms)) {
         g_variant_unref(reply);

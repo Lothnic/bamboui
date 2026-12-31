@@ -14,10 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Pure window size limit/clamp tests (no GLFW/window needed).
+// Pure window size limit/clamp and scale metrics tests (no GLFW/window needed).
 
 #include <bamboo/core/window_limits.hpp>
 
+#include "../src/core/window_metrics.hpp"
+
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -37,6 +40,48 @@ void check_size(bamboo::WindowSize got, int w, int h, const char* what) {
         std::printf("FAIL: %s (got %dx%d, expected %dx%d)\n", what, got.width,
                     got.height, w, h);
     }
+}
+
+// The renderer sizes its targets as lround(logical * scale). One pixel off the
+// surface and the GPU rejects the frame.
+bool targets_match(int window_w, int window_h, int fb_w, int fb_h, float content_scale) {
+    const bamboo::detail::WindowMetrics m = bamboo::detail::window_metrics(
+        window_w, window_h, fb_w, fb_h, content_scale);
+    return std::lround(m.width * m.scale) == fb_w && std::lround(m.height * m.scale) == fb_h;
+}
+
+void check_window_metrics() {
+    using bamboo::detail::window_metrics;
+
+    // Wayland: the framebuffer is window * numerator / 120, truncated.
+    int mismatches = 0;
+    int wrong_scale = 0;
+    for (int numerator = 120; numerator <= 360; ++numerator) {
+        const float scale = float(numerator) / 120.0f;
+        for (int size = 200; size <= 4000; size += 7) {
+            const int w = size;
+            const int h = 4200 - size;
+            const int fb_w = w * numerator / 120;
+            const int fb_h = h * numerator / 120;
+            if (!targets_match(w, h, fb_w, fb_h, scale)) ++mismatches;
+            if (window_metrics(w, h, fb_w, fb_h, scale).scale != scale) ++wrong_scale;
+        }
+    }
+    check(mismatches == 0, "fractional scales reproduce the framebuffer exactly");
+    check(wrong_scale == 0, "fractional scales keep the exact content scale");
+
+    // X11/Windows: sizes are already pixels, whatever the reported scale is.
+    const auto pixels = window_metrics(961, 641, 961, 641, 1.5f);
+    check(pixels.width == 961.0f && pixels.height == 641.0f && pixels.scale == 1.0f,
+          "pixel-sized windows are not rescaled by the content scale");
+    // macOS: an exact integer ratio.
+    const auto retina = window_metrics(900, 600, 1800, 1200, 2.0f);
+    check(retina.width == 900.0f && retina.height == 600.0f && retina.scale == 2.0f,
+          "integer scales keep the window size");
+    // Minimized: no framebuffer to measure.
+    const auto minimized = window_metrics(900, 600, 0, 0, 2.0f);
+    check(minimized.width == 900.0f && minimized.height == 600.0f && minimized.scale == 2.0f,
+          "a missing framebuffer falls back to the content scale");
 }
 
 } // namespace
@@ -86,6 +131,8 @@ int main() {
 
     const WindowSizeLimits mixed{100, 0, 0, 500};
     check_size(clamp_window_size(50, 900, mixed), 100, 500, "mixed per-axis limits");
+
+    check_window_metrics();
 
     if (g_failures == 0) std::printf("all window limits tests passed\n");
     return g_failures == 0 ? 0 : 1;

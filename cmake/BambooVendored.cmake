@@ -40,8 +40,9 @@ set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ── GLFW 3.4 ────────────────────────────────────────────────────────────────
-# Select only the native window backend. Apple uses Cocoa; Linux keeps X11
-# (Wayland remains disabled to avoid the protocol toolchain).
+# Select only the native window backends. Apple uses Cocoa. Linux builds X11 and
+# Wayland and GLFW picks one at runtime from the session. libwayland and
+# libxkbcommon are only needed to compile: GLFW loads them with dlopen.
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -51,14 +52,44 @@ if(APPLE)
     set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_X11 OFF CACHE BOOL "" FORCE)
 else()
-    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    option(BAMBOO_WAYLAND "Build the native Wayland window backend next to X11" ON)
+    set(_bamboo_wayland OFF)
+    if(BAMBOO_WAYLAND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(WAYLAND_SCANNER_EXECUTABLE NAMES wayland-scanner)
+        pkg_check_modules(BAMBOO_WAYLAND_DEPS QUIET
+            wayland-client wayland-cursor wayland-egl xkbcommon)
+        if(WAYLAND_SCANNER_EXECUTABLE AND BAMBOO_WAYLAND_DEPS_FOUND)
+            set(_bamboo_wayland ON)
+        else()
+            message(WARNING
+                "Wayland development files not found: building for X11 only, so "
+                "windows go through XWayland and are not sharp at fractional scales. "
+                "Install libwayland-dev and libxkbcommon-dev (or your "
+                "distribution's equivalents), or pass -DBAMBOO_WAYLAND=OFF.")
+        endif()
+    endif()
+    set(GLFW_BUILD_WAYLAND ${_bamboo_wayland} CACHE BOOL "" FORCE)
     set(GLFW_BUILD_X11 ON CACHE BOOL "" FORCE)
+    if(_bamboo_wayland)
+        message(STATUS "Window backends: Wayland, X11")
+    else()
+        message(STATUS "Window backends: X11")
+    endif()
 endif()
 set(GLFW_LIBRARY_TYPE STATIC CACHE STRING "" FORCE)
 FetchContent_Declare(bamboo_glfw
     URL https://github.com/glfw/glfw/archive/refs/tags/3.4.zip
+    PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/PatchGlfw.cmake"
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(bamboo_glfw)
+if(GLFW_BUILD_WAYLAND)
+    # Interactive move/resize needs GLFW's private Wayland state.
+    target_sources(glfw PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/linux/glfw_wayland_shell.c")
+    target_include_directories(glfw PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/linux")
+    target_compile_definitions(glfw INTERFACE BAMBOO_GLFW_WAYLAND_SHELL=1)
+endif()
 
 # ── FreeType 2.13.3 ─────────────────────────────────────────────────────────
 # No zlib/png/bzip2/brotli: the bundled font is an uncompressed TTF, and every
